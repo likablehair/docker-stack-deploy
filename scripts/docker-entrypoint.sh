@@ -7,6 +7,7 @@ SSH_KEY="${SSH_DIR}/docker"
 SSH_KEY_CERT="${SSH_DIR}/docker-cert.pub"
 KNOWN_HOSTS="${SSH_DIR}/known_hosts"
 ENV_FILE_PATH="/root/.env"
+NAMES_FILE="/tmp/stack-names.yml"
 
 login() {
   echo "${PASSWORD}" | docker login "${REGISTRY}" -u "${USERNAME}" --password-stdin
@@ -94,7 +95,27 @@ deploy() {
     compose_args+=("-c" "$clean_file")
   done
 
+  if is_enabled "${AUTO_CONFIG_NAMES}"; then
+    /stack-names.sh generate "${STACK_NAME}" "${NAMES_FILE}" "${compose_args[@]}"
+    if [ "${DEBUG}" != "0" ]; then
+      cat "${NAMES_FILE}"
+    fi
+    compose_args+=("-c" "${NAMES_FILE}")
+  fi
+
   docker stack deploy --with-registry-auth "${compose_args[@]}" "${STACK_NAME}"
+}
+
+is_enabled() {
+  [ "$1" = "true" ] || [ "$1" = "1" ]
+}
+
+report_history() {
+  is_enabled "${AUTO_CONFIG_NAMES}" || return 0
+  if [ "${PRUNE_KEEP:-0}" -gt 0 ]; then
+    /stack-names.sh prune "${STACK_NAME}" "${PRUNE_KEEP}"
+  fi
+  /stack-names.sh history "${STACK_NAME}"
 }
 
 check_deploy() {
@@ -132,6 +153,11 @@ else
     echo "Container Registry: Login to ${REGISTRY} as ${USERNAME} failed"
     exit 1
   fi
+fi
+
+if ! [[ "${PRUNE_KEEP:-0}" =~ ^[0-9]+$ ]]; then
+  echo "Input prune_keep must be a non-negative integer!"
+  exit 1
 fi
 
 if [[ -z "${DEPLOY_TIMEOUT}" ]]; then
@@ -238,4 +264,8 @@ if check_deploy; then
 else
   echo "Deploy: Failed"
   exit 1
+fi
+
+if ! report_history; then
+  echo "Deploy: Could not report config history"
 fi

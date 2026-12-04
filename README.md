@@ -1,66 +1,83 @@
-<p align="center">
-  <img alt="Docker Stack Deploy logo" width="200px" src="./docs/icon.png">
-</p>
+# Docker Stack Deploy
 
-<h1 align="center">
-  Docker Stack Deploy
-</h1>
-
-<p align="center">
-  Gitea / GitHub Action and Docker image to deploy a Docker stack on a remote Docker Swarm over SSH.
-</p>
-
----
-
-- [How it works](#how-it-works)
-- [Configuration options](#configuration-options)
-- [Using the Action](#using-the-action)
-- [Using the Docker image](#using-the-docker-image)
-- [Releasing](#releasing)
-- [Credits](#credits)
-
-## How it works
-
-1. Optionally logs in to a container registry (so the Swarm nodes can pull private images via `--with-registry-auth`).
-2. Optionally loads extra environment variables from an env file, to be interpolated in the stack file(s).
-3. Configures an SSH client with your private key (and optional CA-signed certificate), trusts the remote host via `ssh-keyscan` and verifies the connection.
-4. Runs `docker stack deploy` against the Swarm manager using `DOCKER_HOST=ssh://<user>@<host>:<port>`.
-5. Waits until all services of the stack have converged (via [`docker-stack-wait`](https://github.com/sudo-bmitch/docker-stack-wait)), failing if `deploy_timeout` is exceeded.
-
-**Requirements on the remote host:** an SSH-reachable Docker Swarm manager node, and a `remote_user` allowed to run `docker` commands (e.g. member of the `docker` group).
+GitHub Action and Docker image used to deploy a Docker stack on a Docker Swarm.
 
 ## Configuration options
 
-| Action input | Environment variable | Description | Required | Default |
-| --- | --- | --- | :---: | --- |
-| `remote_host` | `REMOTE_HOST` | Hostname or IP of the Docker Swarm manager node. | ✅ | |
-| `remote_port` | `REMOTE_PORT` | SSH port of the manager node. | | `22` |
-| `remote_user` | `REMOTE_USER` | User with SSH access and Docker privileges on the manager node. | ✅ | |
-| `remote_private_key` | `REMOTE_PRIVATE_KEY` | SSH private key (content). | ✅ \* | |
-| `remote_private_key_file` | `REMOTE_PRIVATE_KEY_FILE` | Path to a file containing the SSH private key. Overrides `remote_private_key`. | ✅ \* | |
-| `with_cert` | `WITH_CERT` | Set to `true` to authenticate with a CA-signed SSH certificate. | | `false` |
-| `remote_private_key_cert` | `REMOTE_PRIVATE_KEY_CERT` | SSH certificate (`*-cert.pub` content). Required when `with_cert` is `true`. | | |
-| `remote_private_key_cert_file` | `REMOTE_PRIVATE_KEY_CERT_FILE` | Path to the SSH certificate file. Overrides `remote_private_key_cert`. | | |
-| `registry` | `REGISTRY` | Container registry to log in to (empty = Docker Hub). | | |
-| `username` | `USERNAME` | Container registry username. | | |
-| `password` | `PASSWORD` | Container registry password or token. | | |
-| `stack_file` | `STACK_FILE` | Path to the stack file. Multiple files can be given comma-separated (e.g. `stack.yml,stack.prod.yml`): they are merged in order, later files overriding earlier ones. | ✅ | |
-| `stack_name` | `STACK_NAME` | Name of the stack to deploy. | ✅ | |
-| `env_file` | `ENV_FILE` | Path to a `KEY=VALUE` file whose variables are exported before the deploy, so they can be used for `${VAR}` interpolation in the stack file. Lines starting with `#` are ignored. | | |
-| `deploy_timeout` | `DEPLOY_TIMEOUT` | Seconds to wait for the services to converge before failing. | | `600` |
-| `debug` | `DEBUG` | Set to `1` for verbose logging (including `ssh -vvv`). | | `0` |
-| `stack_param` | `STACK_PARAM` | Reserved — currently not used by the deploy script. | | |
+| GitHub Action Input       | Environment Variable      | Summary                                                                                                                                                     | Required | Default Value |
+| ------------------------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------------- |
+| `registry`                | `REGISTRY`                | Specify which container registry to login to.                                                                                                               |          |
+| `username`                | `USERNAME`                | Container registry username.                                                                                                                                |          |               |
+| `password`                | `PASSWORD`                | Container registry password.                                                                                                                                |          |               |
+| `remote_host`             | `REMOTE_HOST`             | Hostname or address of the machine running the Docker Swarm manager node                                                                                    | ✅       |               |
+| `remote_port`             | `REMOTE_PORT`             | SSH port to connect on the the machine running the Docker Swarm manager node.                                                                               |          | **22**        |
+| `remote_user`             | `REMOTE_USER`             | User with SSH and Docker privileges on the machine running the Docker Swarm manager node.                                                                   | ✅       |               |
+| `with_cert`               | `WITH_CERT`               | Use for CA keys.                                                                                                                                            |          | **false**     |
+| `remote_private_key`      | `REMOTE_PRIVATE_KEY`      | Private key used for ssh authentication.                                                                                                                    | ✅       |               |
+| `remote_private_key_cert` | `REMOTE_PRIVATE_KEY_CERT` | Private key certificate used for ssh authentication.                                                                                                        |          |               |
+| `deploy_timeout`          | `DEPLOY_TIMEOUT`          | Seconds, to wait until the deploy finishes                                                                                                                  |          | **600**       |
+| `stack_file`              | `STACK_FILE`              | Path to the stack file used in the deploy. You can write multiple stack files separated by comma (e.g. stack1.yml,stack2.yml) for the docker merge/override | ✅       |               |
+| `stack_name`              | `STACK_NAME`              | Name of the stack to be deployed.                                                                                                                           | ✅       |               |
+| `stack_param`             | `STACK_PARAM`             | Additional parameter (env var) to be passed to the stack.                                                                                                   |          |               |
+| `env_file`                | `ENV_FILE`                | Additional environment variables to be passed to the stack.                                                                                                 |          |               |
+| `auto_config_names`       | `AUTO_CONFIG_NAMES`       | Name file based configs after their content hash. See [Automatic config names](#automatic-config-names).                                                    |          | **false**     |
+| `prune_keep`              | `PRUNE_KEEP`              | After a successful deploy keep only the newest N auto named configs per key. `0` disables pruning.                                                          |          | **0**         |
+| `debug`                   | `DEBUG`                   | Verbose logging                                                                                                                                             |          | **0**         |
 
-\* One of `remote_private_key` or `remote_private_key_file` is required.
+## Automatic config names
 
-> [!WARNING]
-> With `debug` enabled, the content of `env_file` and the environment are printed to the log. Do not enable it when those contain secrets.
+With `auto_config_names: true` every config that has a `file:` and no explicit `name:` is deployed
+as `<stack>_<key>-<first 10 chars of sha256>`:
 
-## Using the Action
+```yaml
+configs:
+  service-conf:
+    file: ./service.conf # deployed as stack_service-conf-1a2b3c4d5e
+```
+
+Each generated config carries these labels:
+
+| Label                              | Value                                                |
+| ---------------------------------- | ---------------------------------------------------- |
+| `docker-stack-deploy.key`          | Key in the stack file (`service-conf`)               |
+| `docker-stack-deploy.content-hash` | Full sha256 of the file                              |
+| `docker-stack-deploy.git-sha`      | `GITHUB_SHA` of the run that first created it        |
+| `docker-stack-deploy.run`          | `GITHUB_RUN_NUMBER` of the run that first created it |
+
+### History
+
+After every deploy the action prints the history, oldest first:
+
+```
+History of configs in stack mystack (oldest first):
+KEY                      CREATED              NAME                                             GIT SHA      RUN
+service-conf                2026-12-01T09:12:44Z stack_service-conf-1a2b3c4d5e                     4f1c2e9a7b3d 41
+service-conf                2026-12-03T15:02:10Z stack_service-conf-9f8e7d6c5b                     a07be1c2d3e4 57
+```
+
+The same list is available from any manager node:
+
+```shell
+docker config ls --filter label=com.docker.stack.namespace=mystack \
+  --filter label=docker-stack-deploy.key=service-conf \
+  --format '{{.CreatedAt}}\t{{.Name}}' | sort
+```
+
+Use `git log -p <git-sha> -- psql.conf` to see what changed. Reverted content keeps the date and
+commit of its first deploy.
+
+### Pruning
+
+With `prune_keep: 3` only the three newest configs per key are kept. Configs still used by
+a service are never removed.
+
+## Using the GitHub Action
 
 Add a workflow file under `.gitea/workflows/` (Gitea Actions) or `.github/workflows/` (GitHub Actions) and configure it with the options above.
 
-### Deploying public images
+### Examples
+
+#### Deploying public images
 
 ```yaml
 name: Deploy Staging
@@ -83,8 +100,10 @@ jobs:
           remote_host: ${{ secrets.REMOTE_HOST }}
           remote_user: ${{ secrets.REMOTE_USER }}
           remote_private_key: ${{ secrets.REMOTE_PRIVATE_KEY }}
-          stack_file: "stacks/app.yml"
-          stack_name: "app-staging"
+          stack_file: "stacks/plone.yml"
+          stack_name: "plone-staging"
+          auto_config_names: "true"
+          prune_keep: "5"
 ```
 
 ### Deploying private images
@@ -97,7 +116,7 @@ name: Deploy Live
 on:
   push:
     tags:
-      - '*.*.*'
+      - "*.*.*"
 
 jobs:
   deploy:
@@ -189,7 +208,7 @@ STACK_NAME=mystack
 DEBUG=1
 ```
 
-Then run:
+Run the following command:
 
 ```shell
 docker run --rm \
@@ -201,7 +220,7 @@ docker run --rm \
 
 ### GitLab CI
 
-In your GitLab project, go to **Settings → CI/CD → Variables** and add the required variables (`DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_KEY`, `REGISTRY`, `REGISTRY_USER`, `REGISTRY_PASSWORD`).
+On your GitLab project, go to `Settings -> CI/CD` and add the environment variables under **Variables**.
 
 Then add a `deploy` job to your `.gitlab-ci.yml`:
 
@@ -215,31 +234,30 @@ deploy:
     DEPLOY_IMAGE: cr.likablehair.it/docker-stack-deploy:latest
   script:
     - docker run --rm
-        -v "$(pwd)":/github/workspace
-        -e REGISTRY="${REGISTRY}"
-        -e USERNAME="${REGISTRY_USER}"
-        -e PASSWORD="${REGISTRY_PASSWORD}"
-        -e REMOTE_HOST="${DEPLOY_HOST}"
-        -e REMOTE_PORT=22
-        -e REMOTE_USER="${DEPLOY_USER}"
-        -e REMOTE_PRIVATE_KEY="${DEPLOY_KEY}"
-        -e STACK_FILE=stacks/app.yml
-        -e STACK_NAME=app
-        "${DEPLOY_IMAGE}"
+      -v "$(pwd)":/github/workspace
+      -v /var/run/docker.sock:/var/run/docker.sock
+      -e REGISTRY=${REGISTRY}
+      -e USERNAME=${USERNAME}
+      -e PASSWORD=${PASSWORD}
+      -e REMOTE_HOST=${REMOTE_HOST}
+      -e REMOTE_PORT=${REMOTE_PORT}
+      -e REMOTE_USER=${REMOTE_USER}
+      -e REMOTE_PRIVATE_KEY="${REMOTE_PRIVATE_KEY}"
+      -e STACK_FILE=${STACK_FILE}
+      -e STACK_NAME=${STACK_NAME}
+      -e DEBUG=1
+      ${DEPLOY_IMAGE}
 ```
 
-## Releasing
+## Contribute
 
-Pushing a tag matching `v*.*.*` triggers the [release workflow](.github/workflows/release.yml), which builds the image and pushes it to `cr.likablehair.it/docker-stack-deploy` tagged with the full version, `major.minor`, `major` and the commit SHA.
+- [Issue Tracker](https://github.com/kitconcept/docker-stack-deploy/issues)
+- [Source Code](https://github.com/kitconcept/docker-stack-deploy/)
+- [Documentation](https://github.com/kitconcept/docker-stack-deploy/)
 
-```shell
-git tag -a v1.4.0 -m "Release 1.4.0"
-git push origin v1.4.0
-```
+Please **DO NOT** commit to version branches directly. Even for the smallest and most trivial fix.
 
-To build the image locally: `docker build -t docker-stack-deploy .`
-
-Please don't push directly to `master`: open a pull request and have someone else review and merge it.
+**ALWAYS** open a pull request and ask somebody else to merge your code. **NEVER** merge it yourself.
 
 ## Credits
 
@@ -248,6 +266,8 @@ This project is a fork of [kitconcept/docker-stack-deploy](https://github.com/ki
 It bundles the `docker-stack-wait` script by Brandon Mitchell, available on [GitHub](https://github.com/sudo-bmitch/docker-stack-wait).
 
 The logo is based on the [rocket icon](https://freeicons.io/seo/rocket-icon-24668#).
+
+The logo is based on [rocket icon](https://freeicons.io/seo/rocket-icon-24668#).
 
 ## License
 

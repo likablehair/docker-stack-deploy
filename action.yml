@@ -65,6 +65,14 @@ inputs:
     description: "Additional environment variables in the format VAR_01=VALUE\nVAR_02=VALUE"
     required: false
     default: ""
+  auto_config_names:
+    description: "Name file based configs after their content hash (<stack>_<key>-<hash>) so content changes roll out without manual renames"
+    required: false
+    default: "false"
+  prune_keep:
+    description: "After a successful deploy keep only the newest N auto named configs per key (0 disables pruning; in-use ones are never removed)"
+    required: false
+    default: "0"
   debug:
     description: "Debug information"
     required: false
@@ -90,4 +98,6 @@ runs:
     STACK_NAME: ${{ inputs.stack_name }}
     STACK_PARAM: ${{ inputs.stack_param }}
     ENV_FILE: ${{ inputs.env_file }}
+    AUTO_CONFIG_NAMES: ${{ inputs.auto_config_names }}
+    PRUNE_KEEP: ${{ inputs.prune_keep }}
     DEBUG: ${{ inputs.debug }}
